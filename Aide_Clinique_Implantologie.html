@@ -226,8 +226,16 @@ body {
 }
 
 /* Main nav tabs */
+.nav-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .main-nav {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 10px;
@@ -235,6 +243,103 @@ body {
 }
 
 .main-nav::-webkit-scrollbar { display: none; }
+
+.project-switcher {
+  position: relative;
+  flex-shrink: 0;
+  padding-bottom: 10px;
+}
+
+.project-switcher-toggle {
+  list-style: none;
+}
+
+.project-switcher-toggle::-webkit-details-marker { display: none; }
+
+.project-switcher[open] > .project-switcher-toggle {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.project-switcher-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 36px));
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.project-pages-status {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.project-pages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-pages-list a,
+.project-page-current {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.project-pages-list a:hover {
+  background: var(--surface-alt);
+}
+
+.project-page-current {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.project-page-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.project-page-description,
+.project-page-badge {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.project-page-badge {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.project-pages-retry {
+  margin: 0 0 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.project-pages-retry:hover {
+  border-color: var(--accent);
+}
 
 .nav-tab {
   display: inline-flex;
@@ -1049,21 +1154,36 @@ table.clinical-table th {
       </div>
     </div>
 
-    <nav class="main-nav container" aria-label="Navigation principale">
-      <button class="nav-tab is-active" data-tab="tree" type="button">
-        <span>Arbre guidé</span>
-      </button>
-      <button class="nav-tab" data-tab="profiler" type="button">
-        <span>Bilan patient global</span>
-        <span id="profilerCountBadge" class="pill-count hidden">0</span>
-      </button>
-      <button class="nav-tab" data-tab="directory" type="button">
-        <span>Annuaire fauteuil</span>
-      </button>
-      <button class="nav-tab" data-tab="references" type="button">
-        <span>Fiches &amp; Tableaux</span>
-      </button>
-    </nav>
+    <div class="nav-row container">
+      <nav class="main-nav" aria-label="Navigation principale">
+        <button class="nav-tab is-active" data-tab="tree" type="button">
+          <span>Arbre guidé</span>
+        </button>
+        <button class="nav-tab" data-tab="profiler" type="button">
+          <span>Bilan patient global</span>
+          <span id="profilerCountBadge" class="pill-count hidden">0</span>
+        </button>
+        <button class="nav-tab" data-tab="directory" type="button">
+          <span>Annuaire fauteuil</span>
+        </button>
+        <button class="nav-tab" data-tab="references" type="button">
+          <span>Fiches &amp; Tableaux</span>
+        </button>
+      </nav>
+      <details class="project-switcher" id="projectSwitcher">
+        <summary class="nav-tab project-switcher-toggle">
+          <span>Mes pages</span>
+          <span aria-hidden="true">▾</span>
+        </summary>
+        <div class="project-switcher-menu">
+          <p class="project-pages-status" id="projectPagesStatus" role="status" aria-live="polite">
+            Chargement des pages…
+          </p>
+          <button class="project-pages-retry hidden" id="projectPagesRetry" type="button">Réessayer</button>
+          <ul class="project-pages-list" id="projectPagesList"></ul>
+        </div>
+      </details>
+    </div>
   </header>
 
   <main class="container app-main">
@@ -3291,6 +3411,113 @@ function renderTrafficSvg(level) {
 // ---------------------------------------------------------------------------
 // Navigation & Recherche Globale
 // ---------------------------------------------------------------------------
+const GITHUB_PAGES_OWNER = 'drlubszynski';
+
+function getPagesUrl(repository) {
+  if (repository.homepage) {
+    try {
+      const homepageUrl = new URL(repository.homepage);
+      if (homepageUrl.protocol === 'https:') return homepageUrl.href;
+    } catch (error) {
+      console.warn(`URL de page GitHub invalide pour ${repository.full_name}`, error);
+    }
+  }
+
+  const isUserSite = repository.name.toLowerCase() === `${GITHUB_PAGES_OWNER}.github.io`;
+  const path = isUserSite ? '' : `${encodeURIComponent(repository.name)}/`;
+  return `https://${GITHUB_PAGES_OWNER}.github.io/${path}`;
+}
+
+function isCurrentPagesUrl(pageUrl) {
+  const page = new URL(pageUrl);
+  if (page.origin !== window.location.origin) return false;
+  if (page.pathname === '/') {
+    return window.location.pathname === '/' || window.location.pathname === '/index.html';
+  }
+  return window.location.pathname.startsWith(page.pathname);
+}
+
+function renderProjectPages(repositories) {
+  const list = document.getElementById('projectPagesList');
+  const status = document.getElementById('projectPagesStatus');
+  const pages = repositories
+    .map((repository) => ({ repository, url: getPagesUrl(repository) }))
+    .sort((a, b) => {
+      const currentDifference = Number(isCurrentPagesUrl(b.url)) - Number(isCurrentPagesUrl(a.url));
+      return currentDifference || a.repository.name.localeCompare(b.repository.name, 'fr');
+    });
+
+  list.replaceChildren();
+  status.textContent = pages.length
+    ? `${pages.length} page${pages.length === 1 ? '' : 's'} publique${pages.length === 1 ? '' : 's'} détectée${pages.length === 1 ? '' : 's'}.`
+    : 'Aucune page publique GitHub Pages détectée pour ce compte.';
+
+  pages.forEach(({ repository, url }) => {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'project-page-name';
+    name.textContent = repository.name;
+
+    const description = repository.description?.trim();
+    const currentPage = isCurrentPagesUrl(url);
+    const entry = currentPage ? document.createElement('span') : document.createElement('a');
+    entry.className = currentPage ? 'project-page-current' : '';
+    if (!currentPage) entry.href = url;
+    if (currentPage) entry.setAttribute('aria-current', 'page');
+    entry.append(name);
+
+    if (description) {
+      const details = document.createElement('span');
+      details.className = 'project-page-description';
+      details.textContent = description;
+      entry.append(details);
+    }
+
+    if (currentPage) {
+      const badge = document.createElement('span');
+      badge.className = 'project-page-badge';
+      badge.textContent = 'Page actuelle';
+      entry.append(badge);
+    }
+
+    item.append(entry);
+    list.append(item);
+  });
+}
+
+async function loadProjectPages() {
+  const status = document.getElementById('projectPagesStatus');
+  const retryButton = document.getElementById('projectPagesRetry');
+  const repositories = [];
+  let page = 1;
+
+  retryButton.classList.add('hidden');
+  status.textContent = 'Chargement des pages…';
+
+  try {
+    while (true) {
+      const response = await fetch(
+        `https://api.github.com/users/${GITHUB_PAGES_OWNER}/repos?type=owner&per_page=100&page=${page}`,
+        { headers: { Accept: 'application/vnd.github+json' } }
+      );
+      if (!response.ok) throw new Error(`GitHub API a répondu avec le statut ${response.status}`);
+
+      const pageRepositories = await response.json();
+      if (!Array.isArray(pageRepositories)) throw new Error('Réponse inattendue de l’API GitHub');
+
+      repositories.push(...pageRepositories.filter((repository) => repository.has_pages && !repository.private));
+      if (pageRepositories.length < 100) break;
+      page += 1;
+    }
+
+    renderProjectPages(repositories);
+  } catch (error) {
+    console.error('Impossible de charger les pages GitHub du compte.', error);
+    status.textContent = 'Chargement impossible. Vérifie ta connexion et réessaie.';
+    retryButton.classList.remove('hidden');
+  }
+}
+
 function setActiveTab(tabId) {
   state.activeTab = tabId;
   document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -3305,8 +3532,22 @@ function setActiveTab(tabId) {
 
 function initHeaderEvents() {
   document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
+    if (btn.dataset.tab) btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
   });
+
+  const projectSwitcher = document.getElementById('projectSwitcher');
+  const retryButton = document.getElementById('projectPagesRetry');
+  retryButton.addEventListener('click', loadProjectPages);
+  document.addEventListener('click', (event) => {
+    if (projectSwitcher.open && !projectSwitcher.contains(event.target)) projectSwitcher.open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && projectSwitcher.open) {
+      projectSwitcher.open = false;
+      projectSwitcher.querySelector('summary').focus();
+    }
+  });
+  void loadProjectPages();
 
   const searchInput = document.getElementById('globalSearchInput');
   searchInput.addEventListener('input', (e) => {
